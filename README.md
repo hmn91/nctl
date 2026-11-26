@@ -38,7 +38,6 @@ Các biến thường dùng:
 ```powershell
 $env:NCTL_USERNAME = "admin"
 $env:NCTL_PASSWORD = "your-login-password"
-$env:NCTL_DB_PASSWORD = "your-db-password"
 $env:NCTL_ACCESS_KEY = "your-access-key"
 $env:NCTL_SECRET_KEY = "your-secret-key"
 $env:NCTL_TIMEOUT = "60"
@@ -241,6 +240,9 @@ Bước đọc và gộp file không cần kết nối máy chủ; bước tạo
 Backup mặc định lấy mọi history và ghi tên folder gốc của từng file DB vào manifest khi xác định được.
 Khi restore một thư mục backup, nctl tự tạo hoặc dùng lại các folder gốc theo manifest.
 `--folder-name` đưa tất cả file vào một folder theo tên và tự tạo nếu chưa có.
+
+Khi backup hoặc restore, nhập mật khẩu DB tại prompt hoặc nhấn Enter để dùng
+`default_db_password` trong file cấu hình. Với `--non-interactive`, phải đặt mật khẩu trong file cấu hình.
 
 Restore dùng `.nctl-restore.json` làm checkpoint:
 chạy lại cùng lệnh sẽ bỏ qua file đã import thành công vào cùng máy chủ, tài khoản và folder. Upload tự retry

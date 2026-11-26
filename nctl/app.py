@@ -36,8 +36,6 @@ from .report_mask import (
 DEFAULT_URL = "https://127.0.0.1:11127"
 DEFAULT_BACKUP_OUTPUT = str(Path("data") / "backups")
 DEFAULT_REPORT_OUTPUT = str(Path("data") / "reports")
-# Preserve the historical DB secret so existing backups remain restorable.
-DEFAULT_DB_PASSWORD = "NessusDB@2026"
 TERMINAL_SCAN_STATES = {"completed", "canceled", "cancelled", "aborted", "stopped", "empty", "imported"}
 
 
@@ -106,17 +104,17 @@ def _make_client(args: argparse.Namespace, config: dict[str, Any]) -> NctlClient
 
 
 def _db_password(args: argparse.Namespace, config: dict[str, Any], action: str) -> str:
-    default = str(
-        os.getenv("NCTL_DB_PASSWORD")
-        or config.get("default_db_password")
-        or DEFAULT_DB_PASSWORD
-    )
+    configured = config.get("default_db_password")
+    default = configured if isinstance(configured, str) else ""
     if args.non_interactive:
+        if not default:
+            raise NctlError("--non-interactive cần default_db_password trong file cấu hình.")
         return default
-    entered = getpass.getpass(
-        f"Mật khẩu dùng chung cho lượt {action} (Enter = mật khẩu mặc định): "
-    )
-    return entered or default
+    hint = " (Enter = dùng mật khẩu trong cấu hình)" if default else ""
+    password = getpass.getpass(f"Mật khẩu DB cho lượt {action}{hint}: ") or default
+    if not password:
+        raise NctlError("Hãy nhập mật khẩu DB hoặc đặt default_db_password trong file cấu hình.")
+    return password
 
 
 def _mask_password(

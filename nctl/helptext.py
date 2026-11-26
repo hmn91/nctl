@@ -42,14 +42,13 @@ Sao chép config.example.json thành config.json nếu chưa có. Ví dụ nội
   }
 
 Mật khẩu đăng nhập và mật khẩu DB là HAI giá trị riêng biệt.
-Không đổi default_db_password giữa backup và restore nếu muốn nhấn Enter ở cả hai.
-Mỗi lượt backup/restore hỏi mật khẩu DB một lần; Enter dùng cấu hình mặc định.
+Mỗi lượt backup/restore hỏi mật khẩu DB một lần. Enter dùng default_db_password nếu đã cấu hình.
+Với --non-interactive, phải đặt default_db_password trong file cấu hình.
 Delete luôn bắt nhập lại mật khẩu đăng nhập, không lấy sẵn từ config.
 
 Biến môi trường PowerShell (ưu tiên CLI > môi trường > config):
   $env:NCTL_USERNAME = "admin"
   $env:NCTL_PASSWORD = "your-login-password"
-  $env:NCTL_DB_PASSWORD = "your-shared-db-password"
   $env:NCTL_ACCESS_KEY = "your-access-key"
   $env:NCTL_SECRET_KEY = "your-secret-key"
   $env:NCTL_TIMEOUT = "60"
