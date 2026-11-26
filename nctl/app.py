@@ -294,9 +294,12 @@ def cmd_scans(client: NctlClient, args: argparse.Namespace, _: dict[str, Any]) -
     return 0
 
 
-def _selected_scans(client: NctlClient, args: argparse.Namespace) -> list[dict[str, Any]]:
+def _selected_scans(
+    client: NctlClient, args: argparse.Namespace, *, folders: list[dict[str, Any]] | None = None
+) -> list[dict[str, Any]]:
     include_trash = bool(getattr(args, "include_trash", False))
-    folders = client.list_folders()
+    if folders is None:
+        folders = client.list_folders()
     trash_folder_ids = _trash_folder_ids(folders)
 
     if args.folder is not None:
@@ -1003,8 +1006,14 @@ def _write_manifest(path: Path, manifest: dict[str, Any]) -> None:
 
 def cmd_backup(client: NctlClient, args: argparse.Namespace, config: dict[str, Any]) -> int:
     password = _db_password(args, config, "backup")
-    selected = _selected_scans(client, args)
+    folders = client.list_folders()
+    selected = _selected_scans(client, args, folders=folders)
     include_trash = bool(getattr(args, "include_trash", False))
+    source_folder_names = {
+        str(folder["id"]): folder.get("name")
+        for folder in folders
+        if folder.get("id") is not None
+    }
     stamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
     backup_dir = Path(args.output).expanduser() / f"nctl-backup-{stamp}"
     backup_dir.mkdir(parents=True, exist_ok=False)
@@ -1020,7 +1029,6 @@ def cmd_backup(client: NctlClient, args: argparse.Namespace, config: dict[str, A
     }
     folder_layout: dict[int | None, Path] = {}
     if args.all:
-        folders = client.list_folders()
         if not include_trash:
             folders = [folder for folder in folders if not _is_trash_folder(folder)]
         folder_layout, manifest["folders"] = _backup_folder_layout(
@@ -1090,6 +1098,7 @@ def cmd_backup(client: NctlClient, args: argparse.Namespace, config: dict[str, A
                     "scan_id": scan_id,
                     "scan_name": scan.get("name"),
                     "folder_id": scan.get("folder_id"),
+                    "folder_name": source_folder_names.get(str(scan_folder_id)),
                     "history_id": hid,
                     "history_uuid": history.get("uuid"),
                     "status": history.get("status"),
@@ -1109,10 +1118,10 @@ def _db_files(values: Sequence[str]) -> list[Path]:
     return [path for path, _ in _restore_items(values)]
 
 
-def _manifest_folder_names(root: Path) -> dict[str, str]:
+def _manifest_folder_names(root: Path) -> tuple[dict[str, str], dict[str, str]]:
     manifest_path = root / "manifest.json"
     if not manifest_path.is_file():
-        return {}
+        return {}, {}
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -1123,11 +1132,20 @@ def _manifest_folder_names(root: Path) -> dict[str, str]:
             continue
         key = Path(str(item["path"])).as_posix().casefold().strip("/")
         mappings[key] = str(item["folder_name"])
-    return mappings
+    file_names = {
+        Path(item["file"]).as_posix().casefold(): item["folder_name"]
+        for item in manifest.get("files") or []
+        if isinstance(item, dict)
+        and isinstance(item.get("file"), str)
+        and isinstance(item.get("folder_name"), str)
+        and item["folder_name"].strip()
+    }
+    return mappings, file_names
 
 
 def _restore_items(
-    values: Sequence[str], *, root_files_to_input_folder: bool = True
+    values: Sequence[str], *, root_files_to_input_folder: bool = True,
+    use_source_folders: bool = True,
 ) -> list[tuple[Path, str | None]]:
     found: list[tuple[Path, str | None]] = []
     for value in values:
@@ -1138,7 +1156,9 @@ def _restore_items(
                 raise NctlError(
                     f"Không xác định được tên folder từ đường dẫn {path}; hãy dùng --folder."
                 )
-            manifest_names = _manifest_folder_names(path)
+            manifest_names, file_names = (
+                _manifest_folder_names(path) if use_source_folders else ({}, {})
+            )
             for db_path in sorted(
                 candidate
                 for candidate in path.rglob("*")
@@ -1152,9 +1172,16 @@ def _restore_items(
                     folder_name = manifest_names.get(manifest_key) or " - ".join(
                         relative_parent.parts
                     )
+                file_key = db_path.relative_to(path).as_posix().casefold()
+                if relative_parent != Path(".") or root_files_to_input_folder:
+                    folder_name = file_names.get(file_key, folder_name)
                 found.append((db_path, folder_name))
         elif path.is_file() and path.suffix.casefold() == ".db":
-            found.append((path, None))
+            folder_name = None
+            if use_source_folders and root_files_to_input_folder:
+                _, file_names = _manifest_folder_names(path.parent)
+                folder_name = file_names.get(path.name.casefold())
+            found.append((path, folder_name))
         else:
             raise NctlError(f"Không phải file .db hoặc thư mục hợp lệ: {path}")
     unique: list[tuple[Path, str | None]] = []
@@ -1193,7 +1220,10 @@ def _ensure_restore_folder(
         raise NctlError(
             f"Có nhiều folder máy chủ quét cùng tên {folder_name!r}; không thể tự chọn folder đích."
         )
-    folder_id = client.create_folder(folder_name)
+    try:
+        folder_id = client.create_folder(folder_name)
+    except NctlError as exc:
+        raise NctlError(f"Không tạo được folder {folder_name!r}: {exc}") from exc
     cache[key] = [folder_id]
     print(f"Đã tạo folder máy chủ quét ID {folder_id}: {folder_name}")
     return folder_id
@@ -1243,10 +1273,17 @@ def _restore_key(path: Path, client: NctlClient, folder_id: int) -> str:
 
 
 def cmd_restore(client: NctlClient, args: argparse.Namespace, config: dict[str, Any]) -> int:
+    folder_name_override = getattr(args, "folder_name", None)
+    if folder_name_override is not None:
+        folder_name_override = folder_name_override.strip()
+        if not folder_name_override:
+            raise NctlError("--folder-name cần tên folder đích.")
     items = _restore_items(
-        args.paths, root_files_to_input_folder=args.folder is None
+        args.paths,
+        root_files_to_input_folder=args.folder is None and folder_name_override is None,
+        use_source_folders=not args.flat and folder_name_override is None,
     )
-    if args.flat:
+    if args.flat or folder_name_override is not None:
         items = [(path, None) for path, _ in items]
     if args.flat and args.folder is None:
         raise NctlError("--flat cần --folder để xác định folder đích.")
@@ -1255,7 +1292,12 @@ def cmd_restore(client: NctlClient, args: argparse.Namespace, config: dict[str, 
     # Validate all state before making any changes on the server.
     checkpoints = {path.resolve().parent / ".nctl-restore.json" for path, _ in items}
     states = {path: _restore_checkpoint(path) for path in checkpoints}
-    if args.folder is not None:
+    password = _db_password(args, config, "restore")
+    folder_cache = _folder_name_cache(client.list_folders())
+    if folder_name_override is not None:
+        target_folder_name = folder_name_override
+        folder_id = _ensure_restore_folder(client, target_folder_name, folder_cache)
+    elif args.folder is not None:
         folder_id = _folder_id(client, args.folder, create_missing=args.create_folder)
         target_folder_name = str(args.folder).strip()
     elif any(folder_name is None for _, folder_name in items):
@@ -1264,8 +1306,6 @@ def cmd_restore(client: NctlClient, args: argparse.Namespace, config: dict[str, 
     else:
         folder_id = None
         target_folder_name = ""
-    password = _db_password(args, config, "restore")
-    folder_cache = _folder_name_cache(client.list_folders())
     if target_folder_name and not target_folder_name.isdigit() and folder_id is not None:
         folder_cache.setdefault(target_folder_name.casefold(), [folder_id])
     failures = 0
@@ -1918,8 +1958,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     restore = sub.add_parser("restore", help="Restore hàng loạt file .db")
     restore.add_argument("paths", nargs="+", help="File .db hoặc thư mục (tìm đệ quy)")
-    restore.add_argument(
+    restore_destination = restore.add_mutually_exclusive_group()
+    restore_destination.add_argument(
         "--folder", help="Đổi folder đích cho file .db trực tiếp hoặc --flat: ID hoặc tên"
+    )
+    restore_destination.add_argument(
+        "--folder-name", help="Restore tất cả file vào folder tên này, tự tạo nếu chưa có"
     )
     restore.add_argument(
         "--create-folder", action="store_true", help="Tạo --folder nếu tên chưa tồn tại"

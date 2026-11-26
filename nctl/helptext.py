@@ -227,10 +227,12 @@ Sai mật khẩu hoặc mapping bị sửa sẽ bị từ chối.
     "restore": """Ví dụ:
   .\\nctl.exe restore .\\task1.db
   .\\nctl.exe restore .\\backup
+  .\\nctl.exe restore .\\backup --folder-name "Recovered"
   .\\nctl.exe restore a.db b.db --folder "Recovered" --create-folder
   .\\nctl.exe restore .\\backup --folder 7 --flat
 
-Không có --folder:
+Mặc định, restore tự tạo/tái sử dụng folder gốc của từng file theo manifest.
+Khi không tìm được tên folder gốc:
   - Path trỏ thẳng file .db: vào My Scans.
   - .db ngay trong backup: tạo/tái sử dụng folder tên backup.
   - backup/Target Group 1/task1.db: vào Target Group 1.
@@ -239,6 +241,7 @@ Không có --folder:
 Folder máy chủ là phẳng; đường dẫn nhiều cấp dùng dấu " - ".
 Manifest của backup giúp lấy lại đúng tên folder gốc.
 
+--folder-name đưa tất cả file vào một folder theo tên và tự tạo nếu chưa có.
 --folder đổi đích cho file .db trực tiếp và file ở gốc input.
 --create-folder chỉ tạo tên chỉ định bởi --folder nếu chưa tồn tại.
 Folder suy ra từ đường dẫn luôn tự tạo/tái sử dụng, không cần --create-folder.

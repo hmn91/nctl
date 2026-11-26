@@ -235,9 +235,14 @@ Bước đọc và gộp file không cần kết nối máy chủ; bước tạo
 .\nctl.exe backup --folder "Target Group 1"
 .\nctl.exe backup --all
 .\nctl.exe restore .\data\backups\nctl-backup-...
+.\nctl.exe restore .\data\backups\nctl-backup-... --folder-name "Recovered"
 ```
 
-Backup mặc định lấy mọi history và giữ cấu trúc folder. Restore dùng `.nctl-restore.json` làm checkpoint:
+Backup mặc định lấy mọi history và ghi tên folder gốc của từng file DB vào manifest khi xác định được.
+Khi restore một thư mục backup, nctl tự tạo hoặc dùng lại các folder gốc theo manifest.
+`--folder-name` đưa tất cả file vào một folder theo tên và tự tạo nếu chưa có.
+
+Restore dùng `.nctl-restore.json` làm checkpoint:
 chạy lại cùng lệnh sẽ bỏ qua file đã import thành công vào cùng máy chủ, tài khoản và folder. Upload tự retry
 tối đa ba lần khi gặp lỗi kết nối, timeout hoặc TLS EOF, chờ 2/4/8 giây. `--force` import lại và có thể tạo
 scan trùng.

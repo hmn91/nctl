@@ -111,6 +111,7 @@ class AppTests(unittest.TestCase):
                 {item["file"].split("/", 1)[0] for item in manifest["files"]},
                 {"Linux", "Windows"},
             )
+            self.assertEqual({item["folder_name"] for item in manifest["files"]}, {"Linux", "Windows"})
 
     def test_read_targets_validates_deduplicates_and_accepts_ranges(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -205,15 +206,36 @@ class AppTests(unittest.TestCase):
                                 "path": "Safe Name",
                                 "folder_name": "Original:Name",
                             }
-                        ]
+                        ],
+                        "files": [{"file": "direct.db", "folder_name": "Source"}],
                     }
                 ),
                 encoding="utf-8",
             )
             mapped = {path.name: folder for path, folder in _restore_items([str(root)])}
-        self.assertEqual(mapped["direct.db"], Path(directory).name)
+        self.assertEqual(mapped["direct.db"], "Source")
         self.assertEqual(mapped["web.db"], "Original:Name")
         self.assertEqual(mapped["old.db"], "Archive - 2025")
+
+    def test_restore_folder_name_creates_one_destination_for_nested_files(self):
+        client = Mock()
+        client.list_folders.return_value = []
+        client.create_folder.return_value = 10
+        client.import_db.return_value = {"scan": {"id": 100}}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "Linux").mkdir()
+            (root / "Linux" / "one.db").touch()
+            (root / "two.db").touch()
+            args = build_parser().parse_args(["restore", str(root), "--folder-name", "Recovered"])
+            with (
+                patch("nctl.app._db_password", return_value="db-password"),
+                patch("sys.stdout", new=io.StringIO()),
+                patch("sys.stderr", new=io.StringIO()),
+            ):
+                self.assertEqual(cmd_restore(client, args, {}), 0)
+        client.create_folder.assert_called_once_with("Recovered")
+        self.assertEqual([call.args[1] for call in client.import_db.call_args_list], [10, 10])
 
     def test_restore_creates_and_reuses_parent_folder(self):
         client = Mock()
